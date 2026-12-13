@@ -40,6 +40,85 @@ struct WindowTests {
         }
     }
 
+    private func attribute(_ name: String, of window: Window) -> String {
+        window.tk.run("wm", "attributes", window.path!, name).string
+    }
+
+    /// Settings apply when they're made before the window opens, and again
+    /// when it reopens.
+    @Test func settingsSurviveReopening() {
+        startTk
+        let window = Window("x", width: 200, height: 100) { Label("x") }
+        window.position = CGPoint(x: 140, y: 130)
+        window.isAlwaysOnTop = true
+        window.hasUnsavedChanges = true
+        window.documentURL = URL(fileURLWithPath: "/etc/hosts")
+        window.icon = Image(width: 16, height: 16) { _, _ in .red }
+        #expect(window.position == CGPoint(x: 140, y: 130))
+        withWindow(window) { _ in
+            for _ in 1...2 {
+                #expect(window.position == CGPoint(x: 140, y: 130))
+                #expect(attribute("-topmost", of: window) == "1")
+                if !isLinux {
+                    #expect(attribute("-modified", of: window) == "1")
+                    #expect(attribute("-titlepath", of: window) == "/etc/hosts")
+                }
+                window.close()
+                settle()
+                window.show()
+                settle()
+            }
+            window.position = CGPoint(x: 160, y: 150)
+            settle()
+            #expect(window.position == CGPoint(x: 160, y: 150))
+            window.hasUnsavedChanges = false
+            window.documentURL = nil
+            if !isLinux {
+                #expect(attribute("-modified", of: window) == "0")
+                #expect(attribute("-titlepath", of: window) == "")
+            }
+        }
+    }
+
+    @Test(arguments: [(200, 100), (nil, nil)] as [(Int?, Int?)])
+    func windowsCanBeCentered(width: Int?, height: Int?) {
+        let window = Window("x", width: width, height: height) { Label("Some text in a window") }.center()
+        withWindow(window) { _ in
+            @MainActor func expectCentered() {
+                let screen = window.tk.run("winfo", "screenwidth", window.path!).int
+                let middle = window.position!.x + window.size.width / 2
+                #expect(abs(middle - Double(screen) / 2) <= 1)
+            }
+            expectCentered()
+            window.position = CGPoint(x: 10, y: 60)
+            settle()
+            window.center()
+            settle()
+            expectCentered()
+        }
+    }
+
+    /// Minimizing needs a window manager, which the Linux tests don't have.
+    @Test(.enabled(if: !isLinux)) func windowsCanBeMinimized() {
+        let window = Window("x") { Label("x") }
+        window.isMinimized = true
+        withWindow(window) { _ in
+            #expect(window.isMinimized)
+            window.isMinimized = false
+            settle()
+            #expect(!window.isMinimized)
+            window.isMinimized = true
+            settle()
+            #expect(window.isMinimized)
+            window.show()
+            settle()
+            #expect(!window.isMinimized)
+            window.isMinimized = true
+            window.close()
+            #expect(!window.isMinimized, "the next time, it opens as usual")
+        }
+    }
+
     @Test func menusFollowState() {
         startTk
         @State var canSave = false

@@ -168,7 +168,7 @@ public struct FileType: Sendable {
 }
 
 extension FileType: TclRepresentable {
-    var tclValue: TclValue {
+    public var tclValue: TclValue {
         .list([.string(name), .list(extensions.map { .string($0 == "*" ? "*" : ".\($0)") })])
     }
 }

@@ -88,6 +88,15 @@ bool ctk_list_elements(CTkObj *obj, CTkObj ***items, int *count) {
 
 // MARK: Interpreter
 
+// What the running callback returns to Tcl, or NULL.
+static Tcl_Obj *callback_result = NULL;
+
+void ctk_set_callback_result(CTkObj *result) {
+    Tcl_IncrRefCount(OBJ(result));
+    if (callback_result != NULL) Tcl_DecrRefCount(callback_result);
+    callback_result = OBJ(result);
+}
+
 static int callback_command(ClientData data, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[]) {
     (void)data;
     Tcl_WideInt id = 0;
@@ -101,6 +110,11 @@ static int callback_command(ClientData data, Tcl_Interp *interp, int objc, Tcl_O
     bool stop = installed_handler((int64_t)id, (CTkObj *const *)(objv + 2), objc - 2);
     for (int i = 0; i < objc; i++) Tcl_DecrRefCount(objv[i]);
     Tcl_ResetResult(interp);
+    if (callback_result != NULL) {
+        Tcl_SetObjResult(interp, callback_result);
+        Tcl_DecrRefCount(callback_result);
+        callback_result = NULL;
+    }
     return stop ? TCL_BREAK : TCL_OK;
 }
 

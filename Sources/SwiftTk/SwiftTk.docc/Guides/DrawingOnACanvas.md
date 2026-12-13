@@ -17,6 +17,16 @@ Canvas(width: 200, height: 24) {
 
 Positions start at the top left corner.
 
+## Label your drawing
+
+An ``Anchor`` says which part of the text goes at the point. This label ends at the left edge of a chart:
+
+```swift
+CanvasText("100%", at: CGPoint(x: 40, y: 20), anchor: .trailing)
+```
+
+``Font/width(of:)`` tells you how much space text needs.
+
 ## Move things around
 
 For animations and games, add shapes yourself and keep them in constants. This is faster, because only the shapes you change are updated:
@@ -48,5 +58,23 @@ canvas
     }
     .on(.drag) { mouse in stroke?.path.append(mouse.location) }
 ```
+
+To find out what's under the pointer, use ``Canvas/items(at:tolerance:)`` or ``Canvas/closestItem(to:)``:
+
+```swift
+canvas.on(.click) { mouse in selected = canvas.items(at: mouse.location).first }
+```
+
+## Add widgets
+
+A ``CanvasWidget`` puts a button or any other widget in the drawing. Widgets are always in front of shapes:
+
+```swift
+canvas.add(CanvasWidget(Button("Reset") { reset() }, at: CGPoint(x: 10, y: 10), anchor: .topLeading))
+```
+
+## Export
+
+``Canvas/writePostScript(of:to:)`` saves the drawing as a PostScript file, which other tools can turn into a PDF.
 
 See the `Sketchpad` and `Clock` examples for complete apps.

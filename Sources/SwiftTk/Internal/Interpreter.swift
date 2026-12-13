@@ -64,11 +64,12 @@ final class Interpreter {
     func removeVariable(_ name: String, id: Int) { ctk_var_unset(handle, name, Int64(id)) }
 }
 
-/// What a command returned.
-struct TclResult: Sendable {
-    let string: String
-    /// The result as a list.
-    let list: [String]
+/// What a Tcl command returned.
+public struct TclResult: Sendable {
+    /// The result as text.
+    public let string: String
+    /// The result as a list. Empty if it isn't one.
+    public let list: [String]
 
     static let empty = TclResult(string: "", list: [])
 
@@ -88,9 +89,12 @@ struct TclResult: Sendable {
         }
     }
 
-    var double: Double { Double(string) ?? 0 }
-    var int: Int { Int(string) ?? Int(double) }
-    var bool: Bool { string == "1" }
+    /// The result as a number, or 0 if it isn't one.
+    public var double: Double { Double(string) ?? 0 }
+    /// The result as a whole number, or 0 if it isn't a number.
+    public var int: Int { Int(string) ?? Int(exactly: double.rounded(.towardZero)) ?? 0 }
+    /// Whether the result is 1, `true`, `yes`, or `on`.
+    public var bool: Bool { ["1", "true", "yes", "on"].contains(string.lowercased()) }
     var doubles: [Double] { list.map { Double($0) ?? 0 } }
 }
 

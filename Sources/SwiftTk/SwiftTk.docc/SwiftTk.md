@@ -71,6 +71,7 @@ To write your first app, see <doc:GettingStarted>.
 - ``ProgressBar``
 - ``Table``
 - ``Column``
+- ``RowStyle``
 
 ### Controls
 
@@ -83,6 +84,10 @@ To write your first app, see <doc:GettingStarted>.
 - ``Stepper``
 - ``TextField``
 - ``ComboBox``
+
+### Editing Text
+
+- <doc:EditingText>
 - ``TextEditor``
 - ``TextStyle``
 
@@ -97,6 +102,8 @@ To write your first app, see <doc:GettingStarted>.
 - ``Arc``
 - ``CanvasText``
 - ``CanvasImage``
+- ``CanvasWidget``
+- ``Anchor``
 
 ### Events
 
@@ -122,21 +129,41 @@ To write your first app, see <doc:GettingStarted>.
 - ``EditCommand``
 - ``Clipboard``
 
+### Working with the System
+
+- <doc:WorkingWithTheSystem>
+- ``TrayIcon``
+- ``SystemNotification``
+
 ### Slow Work
 
 - <doc:DoingSlowWork>
 
 ### Colors, Fonts, and Themes
 
+- <doc:StylingWidgets>
 - ``Color``
 - ``Font``
-- ``Theme``
 - ``Cursor``
+- ``Theme``
+- ``WidgetStyle``
+- ``WidgetKind``
+- ``ControlState``
+- ``StyleElement``
 
 ### If You Know SwiftUI or Tk
 
 - <doc:ComingFromSwiftUI>
 - <doc:ComingFromTk>
+
+### Using Tk Directly
+
+- <doc:UsingTkDirectly>
+- ``Tcl``
+- ``TkWidget``
+- ``TclRepresentable``
+- ``TclValue``
+- ``TclResult``
 
 ### Behind the Scenes
 
@@ -148,6 +175,7 @@ To write your first app, see <doc:GettingStarted>.
 - ``EntryControl``
 - ``ScrollingWidget``
 - ``CanvasItem``
+- ``AnchoredItem``
 - ``Shape``
 - ``FramedShape``
 - ``MenuElement``

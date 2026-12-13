@@ -21,6 +21,9 @@
 ///     Column("Folder") { $0.name }
 /// }
 /// ```
+///
+/// Bind `openRows` to a set of IDs to choose which rows are open. Use
+/// ``rowStyle(_:)`` to add icons and colors.
 @MainActor
 public final class Table<Row: Identifiable>: ScrollingWidget {
     override class var command: String { "ttk::treeview" }
@@ -33,33 +36,50 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     private let columns: [Column<Row>]
     private let outline: KeyPath<Row, [Row]>?
     private let selection: Binding<Set<Row.ID>>
+    private let openIDs: Binding<Set<Row.ID>>
+    private let currentRows: @MainActor () -> [Row]
 
     private var rows: [Row] = []
+    private var rowsEffect: Effect?
+    private var styleForRow: (@MainActor (Row) -> RowStyle)?
     private var sorting: Sorting?
     private var activationHandlers: [@MainActor (Row) -> Void] = []
 
     // What Tk is showing. Its rows have short names of their own.
+    private struct ShownRow {
+        var row: Row
+        var cells: [String]
+        /// This also keeps the icon alive while Tk shows it.
+        var style: RowStyle
+    }
+
     private var itemNames: [Row.ID: String] = [:]
-    private var shownRows: [String: Row] = [:]
-    private var shownCells: [String: [String]] = [:]
+    private var shownRows: [String: ShownRow] = [:]
+    private var openItems: Set<String> = []
     private var nextItem = 1
+    /// The Tk tag for each look in use. Rows that look the same share one.
+    private var tags: [RowStyle.Look: String] = [:]
+    /// Tags to use again, since Tk 8.6 can't delete them.
+    private var unusedTags: [String] = []
 
     /// Creates a table where the user can select several rows.
     ///
     /// - Parameters:
     ///   - rows: The data. Updates when its state changes.
     ///   - children: Where to find nested rows, if there are any.
+    ///   - openRows: The IDs of the rows that are open. If you leave this
+    ///     out, the table keeps track itself.
     ///   - selection: The IDs of the selected rows.
     ///   - lines: The preferred height, in rows.
     ///   - showsHeader: Whether to show column titles.
     ///   - columns: The columns, from left to right.
     public convenience init(
         _ rows: @autoclosure @escaping @MainActor () -> [Row], children: KeyPath<Row, [Row]>? = nil,
-        selection: Binding<Set<Row.ID>>, lines: Int = 10, showsHeader: Bool = true,
+        openRows: Binding<Set<Row.ID>>? = nil, selection: Binding<Set<Row.ID>>, lines: Int = 10, showsHeader: Bool = true,
         @ListBuilder<Column<Row>> columns: () -> [Column<Row>]
     ) {
         self.init(
-            rows: rows, outline: children, selection: selection, selectMode: "extended",
+            rows: rows, outline: children, openRows: openRows, selection: selection, selectMode: "extended",
             lines: lines, showsHeader: showsHeader, columns: columns())
     }
 
@@ -68,13 +88,15 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     /// - Parameters:
     ///   - rows: The data. Updates when its state changes.
     ///   - children: Where to find nested rows, if there are any.
+    ///   - openRows: The IDs of the rows that are open. If you leave this
+    ///     out, the table keeps track itself.
     ///   - selection: The ID of the selected row, or `nil` for none.
     ///   - lines: The preferred height, in rows.
     ///   - showsHeader: Whether to show column titles.
     ///   - columns: The columns, from left to right.
     public convenience init(
         _ rows: @autoclosure @escaping @MainActor () -> [Row], children: KeyPath<Row, [Row]>? = nil,
-        selection: Binding<Row.ID?>, lines: Int = 10, showsHeader: Bool = true,
+        openRows: Binding<Set<Row.ID>>? = nil, selection: Binding<Row.ID?>, lines: Int = 10, showsHeader: Bool = true,
         @ListBuilder<Column<Row>> columns: () -> [Column<Row>]
     ) {
         let set = Binding<Set<Row.ID>>(
@@ -82,7 +104,7 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
             set: { selection.wrappedValue = $0.first }
         )
         self.init(
-            rows: rows, outline: children, selection: set, selectMode: "browse",
+            rows: rows, outline: children, openRows: openRows, selection: set, selectMode: "browse",
             lines: lines, showsHeader: showsHeader, columns: columns())
     }
 
@@ -91,42 +113,53 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     /// - Parameters:
     ///   - rows: The data. Updates when its state changes.
     ///   - children: Where to find nested rows, if there are any.
+    ///   - openRows: The IDs of the rows that are open. If you leave this
+    ///     out, the table keeps track itself.
     ///   - lines: The preferred height, in rows.
     ///   - showsHeader: Whether to show column titles.
     ///   - columns: The columns, from left to right.
     public convenience init(
         _ rows: @autoclosure @escaping @MainActor () -> [Row], children: KeyPath<Row, [Row]>? = nil,
-        lines: Int = 10, showsHeader: Bool = true,
+        openRows: Binding<Set<Row.ID>>? = nil, lines: Int = 10, showsHeader: Bool = true,
         @ListBuilder<Column<Row>> columns: () -> [Column<Row>]
     ) {
         self.init(
-            rows: rows, outline: children, selection: Binding(get: { [] }, set: { _ in }), selectMode: "none",
+            rows: rows, outline: children, openRows: openRows,
+            selection: Binding(get: { [] }, set: { _ in }), selectMode: "none",
             lines: lines, showsHeader: showsHeader, columns: columns())
     }
 
     private init(
         rows: @escaping @MainActor () -> [Row], outline: KeyPath<Row, [Row]>?,
-        selection: Binding<Set<Row.ID>>, selectMode: String,
+        openRows: Binding<Set<Row.ID>>?, selection: Binding<Set<Row.ID>>, selectMode: String,
         lines: Int, showsHeader: Bool, columns: [Column<Row>]
     ) {
         precondition(!columns.isEmpty, "A table needs at least one column")
         self.columns = columns
         self.outline = outline
         self.selection = selection
+        let openIDs = openRows ?? State(wrappedValue: []).projectedValue
+        self.openIDs = openIDs
+        currentRows = rows
         super.init(scrollBars: .vertical)
         // The first column lives in Tk's "tree" column, which draws the outline.
         setOption("-columns", columns.indices.dropFirst().map { "c\($0)" })
         setOption("-show", showsHeader ? ["tree", "headings"] : ["tree"])
         setOption("-selectmode", selectMode)
         setOption("-height", lines)
-        follow { [weak self] in
-            let rows = rows()
-            self?.rows = rows
-            self?.showRows()
-        }
+        follow { [weak self] in self?.showOpenRows(openIDs.wrappedValue) }
         follow { [weak self] in self?.showSelection(selection.wrappedValue) }
         addEventHandler(["<<TreeviewSelect>>"]) { [weak self] _ in
             self?.pullSelectionFromTk()
+            return false
+        }
+        // Tk moves the focus to a row before it reports that it opens or closes.
+        addEventHandler(["<<TreeviewOpen>>"]) { [weak self] _ in
+            self?.focusedRowChanged(isOpen: true)
+            return false
+        }
+        addEventHandler(["<<TreeviewClose>>"]) { [weak self] _ in
+            self?.focusedRowChanged(isOpen: false)
             return false
         }
         addEventHandler(["<Double-Button-1>", "<Return>"]) { [weak self] event in
@@ -143,10 +176,126 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
 
     /// Scrolls to a row, opening the rows around it if necessary.
     public func scroll(to id: Row.ID) {
-        if let corePath, let item = itemNames[id] { tk.run(corePath, "see", item) }
+        guard let corePath, let item = itemNames[id] else { return }
+        // Tk would open the rows above without reporting it.
+        var ancestors: Set<Row.ID> = []
+        var parent = tk.run(corePath, "parent", item).string
+        while let shown = shownRows[parent] {
+            ancestors.insert(shown.row.id)
+            parent = tk.run(corePath, "parent", parent).string
+        }
+        if !ancestors.isSubset(of: openRows) { openRows.formUnion(ancestors) }
+        tk.run(corePath, "see", item)
+    }
+
+    // MARK: Style
+
+    /// Gives rows an icon, colors, or a font.
+    ///
+    /// ```swift
+    /// Table(files) { Column("Name") { $0.name } }
+    ///     .rowStyle { file in
+    ///         RowStyle(icon: file.isFolder ? folderIcon : nil, color: file.isHidden ? .gray : nil)
+    ///     }
+    /// ```
+    ///
+    /// Updates when its state changes. Calling this again replaces the
+    /// earlier style.
+    @discardableResult
+    public func rowStyle(_ style: @escaping @MainActor (Row) -> RowStyle) -> Self {
+        styleForRow = style
+        if isRealized { followRows() }
+        return self
+    }
+
+    /// Returns the tag for a look, creating it if necessary.
+    private func tag(for look: RowStyle.Look) -> String {
+        if let tag = tags[look] { return tag }
+        let tag = unusedTags.popLast() ?? "look\(tags.count + 1)"
+        if let corePath { tk.run(words: [corePath, "tag", "configure", tag] + look.options) }
+        tags[look] = tag
+        return tag
+    }
+
+    override func themeDidChange() {
+        super.themeDidChange()
+        guard let corePath else { return }
+        for (look, tag) in tags { tk.run(words: [corePath, "tag", "configure", tag] + look.options) }
+    }
+
+    private func releaseUnusedTags() {
+        let used = Set(shownRows.values.map(\.style.look))
+        for (look, tag) in tags where !used.contains(look) {
+            tags[look] = nil
+            unusedTags.append(tag)
+        }
+    }
+
+    // MARK: Opening and closing rows
+
+    /// The IDs of the rows that are open.
+    ///
+    /// ```swift
+    /// table.openRows.insert(folder.id)
+    /// ```
+    public var openRows: Set<Row.ID> {
+        get { openIDs.wrappedValue }
+        set {
+            openIDs.wrappedValue = newValue
+            Effect.untracked { showOpenRows(openIDs.wrappedValue) }
+        }
+    }
+
+    /// Opens every row that has rows inside it.
+    public func openAll() {
+        guard let outline else { return }
+        var ids: Set<Row.ID> = []
+        func visit(_ rows: [Row]) {
+            for row in rows {
+                let children = row[keyPath: outline]
+                if !children.isEmpty, ids.insert(row.id).inserted { visit(children) }
+            }
+        }
+        visit(Effect.untracked(currentRows))
+        openRows = ids
+    }
+
+    /// Closes every row.
+    public func closeAll() { openRows = [] }
+
+    private func showOpenRows(_ ids: Set<Row.ID>) {
+        guard let corePath else { return }
+        let wanted = Set(ids.compactMap { itemNames[$0] })
+        for item in wanted.symmetricDifference(openItems) {
+            tk.run(corePath, "item", item, "-open", wanted.contains(item))
+        }
+        openItems = wanted
+    }
+
+    private func focusedRowChanged(isOpen: Bool) {
+        guard let corePath else { return }
+        let item = tk.run(corePath, "focus").string
+        guard let id = shownRows[item]?.row.id else { return }
+        if isOpen {
+            openItems.insert(item)
+            if !openIDs.wrappedValue.contains(id) { openIDs.wrappedValue.insert(id) }
+        } else {
+            openItems.remove(item)
+            if openIDs.wrappedValue.contains(id) { openIDs.wrappedValue.remove(id) }
+        }
     }
 
     // MARK: Rows
+
+    /// Shows the rows, and again whenever state they use changes.
+    private func followRows() {
+        rowsEffect?.pause()
+        rowsEffect = Effect { [weak self] in
+            guard let self else { return }
+            self.rows = self.currentRows()
+            self.showRows()
+        }
+    }
 
     private func sortedRows(_ rows: [Row]) -> [Row] {
         guard let sorting, let areInOrder = columns[sorting.column].areInOrder else { return rows }
@@ -169,13 +318,20 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
                     continue
                 }
                 let cells = columns.map { $0.text(row) }
-                if !oldItems.contains(item) {
-                    tk.run(corePath, "insert", parent, "end", "-id", item, "-text", cells[0], "-values", Array(cells.dropFirst()))
-                } else if shownCells[item] != cells {
-                    tk.run(corePath, "item", item, "-text", cells[0], "-values", Array(cells.dropFirst()))
+                let style = styleForRow?(row) ?? RowStyle()
+                let shown = shownRows[item]
+                var options: [any TclRepresentable] = []
+                if shown?.cells != cells { options += ["-text", cells[0], "-values", Array(cells.dropFirst())] }
+                if shown?.style.icon !== style.icon { options += ["-image", ImageOption(image: style.icon)] }
+                if (shown?.style.look ?? .plain) != style.look {
+                    options += ["-tags", style.look == .plain ? [] : [tag(for: style.look)]]
                 }
-                shownRows[item] = row
-                shownCells[item] = cells
+                if shown == nil {
+                    tk.run(words: [corePath, "insert", parent, "end", "-id", item] + options)
+                } else if !options.isEmpty {
+                    tk.run(words: [corePath, "item", item] + options)
+                }
+                shownRows[item] = ShownRow(row: row, cells: cells, style: style)
                 items.append(item)
                 if let outline { visit(row[keyPath: outline], parent: item) }
             }
@@ -191,10 +347,12 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
             if !leftover.isEmpty { tk.run(corePath, "delete", leftover) }
         }
         for item in oldItems.subtracting(newItems) {
-            if let id = shownRows[item]?.id { itemNames[id] = nil }
+            if let id = shownRows[item]?.row.id { itemNames[id] = nil }
             shownRows[item] = nil
-            shownCells[item] = nil
+            openItems.remove(item)
         }
+        releaseUnusedTags()
+        showOpenRows(Effect.untracked { openIDs.wrappedValue })
         showSelection(Effect.untracked { selection.wrappedValue })
     }
 
@@ -219,7 +377,7 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     }
 
     private func pullSelectionFromTk() {
-        let ids = Set(tkSelection.compactMap { shownRows[$0]?.id })
+        let ids = Set(tkSelection.compactMap { shownRows[$0]?.row.id })
         if ids != selection.wrappedValue { selection.wrappedValue = ids }
     }
 
@@ -230,7 +388,7 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
             isClick
             ? tk.run(corePath, "identify", "row", event.location.x, event.location.y).string
             : tk.run(corePath, "focus").string
-        guard let row = shownRows[item] else { return false }
+        guard let row = shownRows[item]?.row else { return false }
         for handler in activationHandlers { handler(row) }
         return false
     }
@@ -272,10 +430,18 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
             }
         }
         showHeadings()
+        followRows()
+    }
+
+    override func tearDown() {
+        rowsEffect?.pause()
+        rowsEffect = nil
         itemNames = [:]
         shownRows = [:]
-        shownCells = [:]
-        showRows()
+        openItems = []
+        tags = [:]
+        unusedTags = []
+        super.tearDown()
     }
 }
 

@@ -34,6 +34,12 @@ SwiftTk uses the themed `ttk` widgets where they exist.
 | `bind` | ``Modifiable/on(_:preventDefault:perform:)`` |
 | `after` | ``Modifiable/every(_:perform:)``, or a `Task` that sleeps |
 | `tk_messageBox`, `tk_getOpenFile` | ``Dialog`` |
+| `tag add`, `tag bind` in a `text` | ``TextEditor/apply(_:to:)``, ``TextEditor/addLink(_:style:action:)`` |
+| `wm iconphoto`, `wm attributes` | Properties of ``Window`` |
+| `font measure` | ``Font/width(of:)`` |
+| `tk systray`, `tk sysnotify` | ``TrayIcon``, ``SystemNotification`` |
 | `clipboard` | ``Clipboard`` |
-| `ttk::style theme use` | ``Theme`` |
+| `ttk::style theme` | ``Theme`` |
+| `ttk::style configure`, `map`, `layout` | ``WidgetStyle`` |
+| Anything else | <doc:UsingTkDirectly> |
 | `mainloop`, `vwait` | not needed |

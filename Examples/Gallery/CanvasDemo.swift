@@ -12,7 +12,8 @@ struct CanvasDemo: Component {
                     for (index, value) in values.enumerated() {
                         let x = 20 + Double(index) * 45
                         Rectangle(CGRect(x: x, y: 240 - value * 2, width: 35, height: value * 2), fill: .accent)
-                        CanvasText("\(Int(value))", center: CGPoint(x: x + 17, y: 228 - value * 2), font: .caption)
+                        CanvasText(
+                            "\(Int(value))", at: CGPoint(x: x + 17, y: 237 - value * 2), anchor: .bottom, font: .caption)
                     }
                     Line(from: CGPoint(x: 10, y: 240), to: CGPoint(x: 250, y: 240))
                 }

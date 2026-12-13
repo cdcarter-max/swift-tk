@@ -22,6 +22,11 @@ CTkInterp *ctk_create(const char *program, CTkHandler handler, char **error);
 /// The name of the command that forwards `<name> <id> args...` to the handler.
 extern const char *const ctk_callback_command;
 
+/// Sets what the callback returns to Tcl. Call this last in the handler, because
+/// another callback that runs in between would take the result. Takes ownership
+/// of `result`.
+void ctk_set_callback_result(CTkObj *result);
+
 int ctk_major_version(void);
 
 // A new object doesn't have an owner. `ctk_obj_list` and `ctk_eval` take

@@ -76,6 +76,39 @@ public struct Font: Hashable, Sendable {
     /// The same font, struck through. Pass `false` to turn the line off.
     public func struckThrough(_ isOn: Bool = true) -> Font { with(\.isStruckThrough, isOn) }
 
+    // MARK: Measuring
+
+    /// Returns how wide text is in this font, in pixels. For several lines,
+    /// this is the width of the longest.
+    ///
+    /// ```swift
+    /// let width = Font.caption.width(of: "January")
+    /// ```
+    @MainActor
+    public func width(of text: String) -> Double {
+        // Name the window, or Tk would take text like "-d" for an option.
+        text.split(separator: "\n").map { line in
+            Runtime.shared.interpreter.run("font", "measure", self, "-displayof", ".", String(line)).double
+        }.max() ?? 0
+    }
+
+    /// The distance from one line to the next, in pixels.
+    @MainActor
+    public var lineHeight: Double { metric("-linespace") }
+
+    /// How far the tallest letters reach above the baseline, in pixels.
+    @MainActor
+    public var ascent: Double { metric("-ascent") }
+
+    /// How far letters like "g" reach below the baseline, in pixels.
+    @MainActor
+    public var descent: Double { metric("-descent") }
+
+    @MainActor
+    private func metric(_ name: String) -> Double {
+        Runtime.shared.interpreter.run("font", "metrics", self, name).double
+    }
+
     private func with<T>(_ keyPath: WritableKeyPath<Font, T>, _ value: T) -> Font {
         var copy = self
         copy[keyPath: keyPath] = value
@@ -84,7 +117,7 @@ public struct Font: Hashable, Sendable {
 }
 
 extension Font: TclRepresentable {
-    var tclValue: TclValue {
+    public var tclValue: TclValue {
         let interpreter = Runtime.shared.interpreter
         let styles = [
             (isBold, "bold"), (isItalic, "italic"),

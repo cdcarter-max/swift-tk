@@ -85,8 +85,15 @@ public struct Color: Hashable, Sendable {
     public static let brown = Color(hex: 0xA2845E)
 }
 
+/// An option value that may have to be applied again in another theme.
+protocol ThemedColor {
+    var dependsOnTheme: Bool { get }
+}
+
+extension Color: ThemedColor {}
+
 extension Color: TclRepresentable {
-    var tclValue: TclValue {
+    public var tclValue: TclValue {
         switch storage {
         case .rgb(let red, let green, let blue):
             let digits = [red, green, blue].map { channel in
@@ -99,6 +106,8 @@ extension Color: TclRepresentable {
         }
     }
 
+    var dependsOnTheme: Bool { if case .role = storage { true } else { false } }
+
     /// Creates a color from a string in the form `#rrggbb`.
     init?(tkHex: String) {
         guard tkHex.count == 7, tkHex.first == "#", let hex = UInt32(tkHex.dropFirst(), radix: 16)
@@ -110,7 +119,7 @@ extension Color: TclRepresentable {
 extension Color.Role {
     @MainActor
     fileprivate var tkName: String {
-        switch Runtime.shared.windowingSystem {
+        switch Theme.current {
         case .aqua:
             // Dynamic system colors, which Tk updates when the appearance changes.
             switch self {
@@ -120,20 +129,20 @@ extension Color.Role {
             case .windowBackground: return "systemWindowBackgroundColor"
             case .accent: return "systemControlAccentColor"
             }
-        case .x11:
+        default:
             switch self {
             case .text: return Self.themeColor(".", "-foreground", default: "#000000")
             case .secondaryText: return "#808080"
             case .textBackground: return Self.themeColor("TEntry", "-fieldbackground", default: "#ffffff")
             case .windowBackground: return Self.themeColor(".", "-background", default: "#d9d9d9")
-            case .accent: return Self.themeColor(".", "-selectbackground", default: "#4a6984")
+            case .accent: return Self.themeColor(".", "-selectbackground", state: "focus", default: "#4a6984")
             }
         }
     }
 
     @MainActor
-    private static func themeColor(_ style: String, _ option: String, default fallback: String) -> String {
-        let color = Runtime.shared.interpreter.run("ttk::style", "lookup", style, option).string
+    private static func themeColor(_ style: String, _ option: String, state: String = "", default fallback: String) -> String {
+        let color = Runtime.shared.interpreter.run("ttk::style", "lookup", style, option, state).string
         return color.isEmpty ? fallback : color
     }
 }

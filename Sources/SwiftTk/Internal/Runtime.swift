@@ -35,6 +35,7 @@ final class Runtime {
 
     let interpreter: Interpreter
     let callbacks = CallbackRegistry()
+    let styles = StyleRegistry()
     private(set) lazy var windowingSystem = WindowingSystem(interpreter.run("tk", "windowingsystem").string)
     private(set) var openWindows: [Window] = []
     private var isQuitting = false
@@ -44,6 +45,29 @@ final class Runtime {
         Scheduler.flush()
         return false
     }
+
+    /// The window that the Settings item in the macOS app menu opens.
+    var settingsWindow: Window? {
+        didSet { updateSettingsCommand() }
+    }
+    private lazy var settingsCallback = callbacks.add { [weak self] _ in
+        self?.settingsWindow?.show()
+        return false
+    }
+
+    /// Opens files from outside the app. Files that arrive before this is set
+    /// wait for it.
+    var openFilesHandler: (@MainActor ([URL]) -> Void)? {
+        didSet {
+            let files = waitingFiles
+            waitingFiles = []
+            openFiles(files)
+        }
+    }
+    private var waitingFiles: [URL] = []
+
+    /// The icon in the menu bar or system tray. Tk allows only one.
+    private(set) var trayIcon: TrayIcon?
 
     private init() throws {
         interpreter = try Interpreter()
@@ -68,8 +92,43 @@ final class Runtime {
                 return false
             }
             interpreter.run("proc", "::tk::mac::Quit", "", TclValue.words(callbackCommand, quit))
+            let open = callbacks.add { [weak self] paths in
+                self?.openFiles(paths.map { URL(fileURLWithPath: $0) })
+                return false
+            }
+            interpreter.run("proc", "::tk::mac::OpenDocument", "args", "\(callbackCommand) \(open) {*}$args")
         }
         ctk_integrate_main_queue()
+    }
+
+    /// Whether the `tk` command has a subcommand. Some need Tk 9.
+    func hasTkCommand(_ name: String) -> Bool {
+        let map = interpreter.run("namespace", "ensemble", "configure", "tk", "-map").list
+        return stride(from: 0, to: map.count, by: 2).contains { map[$0] == name }
+    }
+
+    // MARK: The app and the system
+
+    func openFiles(_ files: [URL]) {
+        guard !files.isEmpty else { return }
+        if let openFilesHandler { openFilesHandler(files) } else { waitingFiles += files }
+    }
+
+    /// Tk enables the Settings item while this command exists.
+    private func updateSettingsCommand() {
+        guard windowingSystem == .aqua else { return }
+        let name = "::tk::mac::ShowPreferences"
+        if settingsWindow != nil {
+            interpreter.run("proc", name, "", TclValue.words(callbackCommand, settingsCallback))
+        } else if !interpreter.run("info", "commands", name).string.isEmpty {
+            interpreter.run("rename", name, "")
+        }
+    }
+
+    func setTrayIcon(_ icon: TrayIcon?) {
+        guard icon !== trayIcon else { return }
+        trayIcon?.remove()
+        trayIcon = icon
     }
 
     // MARK: Windows
@@ -87,14 +146,16 @@ final class Runtime {
 
     // MARK: Event loop
 
-    /// Handles events until the last window closes.
+    /// Handles events until the last window closes, unless the tray icon keeps
+    /// the app running.
     func run() {
         isQuitting = false
         Scheduler.flush()
-        while !isQuitting, !openWindows.isEmpty {
+        while !isQuitting, !openWindows.isEmpty || trayIcon?.keepsAppRunning == true {
             _ = ctk_do_one_event(true)
             Scheduler.flush()
         }
+        setTrayIcon(nil)
     }
 
     /// Runs waiting effects as soon as Tk is idle.

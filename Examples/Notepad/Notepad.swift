@@ -13,8 +13,9 @@ struct Notepad: App {
     var fileName: String { file?.lastPathComponent ?? "Untitled" }
 
     var body: Window {
-        Window("\(fileName)\(hasChanges ? " — Edited" : "")", width: 640, height: 480, spacing: 0, padding: 0) {
-            TextEditor($text)
+        let editor = TextEditor($text)
+        return Window("\(fileName)\(hasChanges ? " — Edited" : "")", width: 640, height: 480, spacing: 0, padding: 0) {
+            editor
                 .set(\.font, to: .monospaced.size(fontSize))
                 .set(\.wrapping, to: wrapsLines ? .word : .none)
             HStack {
@@ -25,6 +26,8 @@ struct Notepad: App {
             .expand(.horizontal)
             .padding(6)
         }
+        .set(\.hasUnsavedChanges, to: hasChanges)
+        .set(\.documentURL, to: file)
         .shouldClose(confirmDiscarding)
         .menuBar {
             Menu("File") {
@@ -33,6 +36,8 @@ struct Notepad: App {
                 MenuDivider()
                 MenuItem("Save", shortcut: .primary("s"), isEnabled: hasChanges) { _ = save() }
                 MenuItem("Save As…", shortcut: .primaryShift("s")) { _ = saveAs() }
+                MenuDivider()
+                MenuItem("Print…", shortcut: .primary("p"), isEnabled: Dialog.canPrint) { print(editor) }
             }
             EditCommand.menu()
             Menu("View") {
@@ -51,6 +56,23 @@ struct Notepad: App {
 
     func open() {
         guard confirmDiscarding(), let url = Dialog.openFile(types: [.text, .any]) else { return }
+        read(url)
+    }
+
+    /// Opens a file from the Finder, or one named on the command line on Linux.
+    func openFiles(_ files: [URL]) {
+        if confirmDiscarding() { read(files[0]) }
+    }
+
+    func print(_ editor: TextEditor) {
+        do {
+            try Dialog.print(editor)
+        } catch {
+            Dialog.alert("The text couldn't be printed.", detail: "\(error)", kind: .error)
+        }
+    }
+
+    func read(_ url: URL) {
         do {
             text = try String(contentsOf: url, encoding: .utf8)
             savedText = text
