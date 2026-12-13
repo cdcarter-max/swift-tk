@@ -27,6 +27,8 @@ if command -v docc >/dev/null 2>&1; then docc=docc; else docc="xcrun docc"; fi
 graphs=.build/doc-symbols
 rm -rf "$graphs" "$output"
 mkdir -p "$graphs"
+# dump-symbol-graph reads every module, including the tests, but does not build those.
+swift build --build-tests
 swift package dump-symbol-graph --minimum-access-level public --skip-synthesized-members >/dev/null
 cp "$(swift build --show-bin-path)"/../symbolgraph/SwiftTk*.symbols.json "$graphs"
 

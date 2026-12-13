@@ -15,14 +15,14 @@ concurrency:
 
 jobs:
   publish:
-    # On Linux, dump-symbol-graph fails on the generated test module.
-    runs-on: macos-26
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: brew install tcl-tk pkgconf
+      - run: apt-get update && apt-get install -y tk-dev pkg-config
       - run: Scripts/generate-docs.sh --base swift-tk
       # The site's front page goes straight to the documentation.
       - run: echo '<!doctype html><meta http-equiv="refresh" content="0; url=documentation/swifttk/"><title>SwiftTk</title><a href="documentation/swifttk/">SwiftTk documentation</a>' > .build/docs/index.html
