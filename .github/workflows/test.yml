@@ -1,0 +1,25 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install tcl-tk pkgconf
+      - run: swift test
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update && apt-get install -y tk-dev pkg-config xvfb xauth
+      - run: xvfb-run -a swift test
