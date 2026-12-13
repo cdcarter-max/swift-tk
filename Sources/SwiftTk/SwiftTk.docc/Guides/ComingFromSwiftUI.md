@@ -45,5 +45,8 @@ Window("Notes") {
 | `.frame(maxWidth: .infinity)` | `.expand(.horizontal)` |
 | `.onTapGesture` | `.on(.click)` |
 | `.foregroundStyle` | The ``Label/textColor`` property |
+| `ButtonStyle` and other styles | ``WidgetStyle`` |
+| `Settings` | The ``App/settings`` property |
+| `MenuBarExtra` | ``TrayIcon`` |
 | `.alert`, `.fileImporter` | ``Dialog`` |
 | `ObservableObject`, `@Observable` | A `@MainActor` class with `@State` properties |

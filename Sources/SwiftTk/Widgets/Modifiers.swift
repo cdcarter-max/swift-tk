@@ -139,6 +139,13 @@ extension Modifiable where Self: Widget {
 
     // MARK: Other
 
+    /// Sets the look of the widget. See ``WidgetStyle``.
+    @discardableResult
+    public func style(_ style: WidgetStyle?) -> Self {
+        self.style = style
+        return self
+    }
+
     /// Sets the pointer to show over the widget. Use `nil` for the usual one.
     @discardableResult
     public func cursor(_ cursor: Cursor?) -> Self {

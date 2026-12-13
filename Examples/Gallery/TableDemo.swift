@@ -54,6 +54,12 @@ struct Folder: Identifiable {
 
 struct OutlineDemo: Component {
     @State var selection: Folder.ID?
+    @State var openRows: Set<Folder.ID> = ["Sources"]
+
+    static let icon = Image(width: 20, height: 14) { x, y in
+        guard x < 16 else { return nil }
+        return y >= 3 || (y >= 1 && x < 7) ? (y == 4 ? .white : .blue) : nil
+    }
 
     let folders = [
         Folder(
@@ -67,12 +73,20 @@ struct OutlineDemo: Component {
     ]
 
     var body: Widget {
-        SplitView {
-            Table(folders, children: \.contents, selection: $selection, showsHeader: false) {
-                Column("Folder") { $0.name }
-            }
+        let table = Table(
+            folders, children: \.contents, openRows: $openRows, selection: $selection, showsHeader: false
+        ) {
+            Column("Folder") { $0.name }
+        }
+        .rowStyle { _ in RowStyle(icon: Self.icon) }
+        return SplitView {
+            table
             VStack {
                 Label(selection ?? "Choose a folder", font: .title)
+                HStack {
+                    Button("Open All") { table.openAll() }
+                    Button("Close All") { table.closeAll() }
+                }
             }
             .expand()
         }

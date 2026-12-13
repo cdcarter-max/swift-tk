@@ -51,6 +51,9 @@ public class Widget {
     private var effects: [Effect] = []
     private var variableLink: VariableLink?
     private var repeatingActions: [@MainActor () -> Void] = []
+    private var tkActions: [@MainActor (TkWidget) throws -> Void] = []
+    /// The widget's ttk style before ``style`` changes it.
+    private var baseStyle: String?
 
     /// Callbacks to remove along with the Tk window.
     let callbacks = CallbackBag()
@@ -79,6 +82,18 @@ public class Widget {
     /// The pointer to show over the widget, or `nil` for the usual one.
     public var cursor: Cursor? {
         didSet { setOption("-cursor", cursor?.tkName ?? "") }
+    }
+
+    /// The look of the widget, or `nil` for the theme's. This has no effect on
+    /// a ``Window``, ``Canvas``, ``ScrollView``, or ``TextEditor``.
+    public var style: WidgetStyle? {
+        didSet { applyStyle() }
+    }
+
+    private func applyStyle() {
+        guard let corePath, let baseStyle else { return }
+        let name = style.map { Runtime.shared.styles.name(for: $0, basedOn: baseStyle) } ?? baseStyle
+        tk.run(corePath, "configure", "-style", name)
     }
 
     /// The widget's size on screen, in pixels. This is zero until the widget
@@ -185,6 +200,32 @@ public class Widget {
         if isRealized { start() }
     }
 
+    // MARK: Reaching Tk
+
+    /// Runs `action` whenever the Tk window has been created, and now if it
+    /// exists.
+    func addTkAction(_ action: @escaping @MainActor (TkWidget) throws -> Void) {
+        tkActions.append(action)
+        if isRealized { runTkAction(action) }
+    }
+
+    private func runTkAction(_ action: @MainActor (TkWidget) throws -> Void) {
+        guard let path, let corePath else { return }
+        do {
+            try action(TkWidget(path: corePath, outerPath: path, callbacks: callbacks))
+        } catch {
+            Diagnostics.report("\(error)")
+        }
+    }
+
+    /// Applies colors again that depend on the theme.
+    func themeDidChange() {
+        guard let corePath else { return }
+        for (name, value) in options where (value as? any ThemedColor)?.dependsOnTheme ?? false {
+            tk.run(corePath, "configure", name, value)
+        }
+    }
+
     // MARK: Life cycle
 
     /// Creates the Tk window inside the one at `parentPath`.
@@ -195,10 +236,16 @@ public class Widget {
         self.path = path
         let corePath = createWindow(at: path)
         self.corePath = corePath
+        if Self.command.hasPrefix("ttk::") {
+            baseStyle = tk.themedStyle(of: corePath)
+            if style != nil { applyStyle() }
+        }
+        Runtime.shared.styles.add(self)
         for (sequences, handler) in eventHandlers { bind(sequences, handler) }
         setEffectsPaused(false)
         didRealize()
         for start in repeatingActions { start() }
+        for action in tkActions { runTkAction(action) }
         updateEnabled()
         if wantsFocus {
             wantsFocus = false
@@ -233,8 +280,10 @@ public class Widget {
 
     /// Releases everything tied to the Tk window.
     func tearDown() {
+        Runtime.shared.styles.remove(self)
         path = nil
         corePath = nil
+        baseStyle = nil
         callbacks.removeAll()
         variableLink?.disconnect()
     }

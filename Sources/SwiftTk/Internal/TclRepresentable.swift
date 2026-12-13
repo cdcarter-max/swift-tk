@@ -1,21 +1,31 @@
 internal import CTkBridge
 import Foundation
 
-/// A value that can be one word of a Tk command.
+/// A value you can pass to ``Tcl``, such as a `String`, `Int`, or ``Color``.
 ///
-/// Each word is passed as a separate Tcl object, so nothing needs quoting and
+/// Each value becomes one word of the command, so nothing needs quoting and
 /// Tcl never runs text from the user.
-protocol TclRepresentable {
+public protocol TclRepresentable {
+    /// The value to pass to Tcl.
     @MainActor var tclValue: TclValue { get }
 }
 
-enum TclValue: TclRepresentable {
+/// A Tcl value. Use this for lists that mix types:
+///
+/// ```swift
+/// TclValue.list([.string("Helvetica"), .int(12)])
+/// ```
+public enum TclValue: TclRepresentable, Hashable, Sendable {
+    /// Text.
     case string(String)
+    /// A whole number.
     case int(Int)
+    /// A floating-point number.
     case double(Double)
+    /// A list.
     case list([TclValue])
 
-    var tclValue: TclValue { self }
+    public var tclValue: TclValue { self }
 
     static func words(_ items: any TclRepresentable...) -> TclValueList { TclValueList(items) }
 
@@ -44,12 +54,12 @@ struct TclValueList: TclRepresentable {
     var tclValue: TclValue { .list(items.map(\.tclValue)) }
 }
 
-extension String: TclRepresentable { var tclValue: TclValue { .string(self) } }
-extension Int: TclRepresentable { var tclValue: TclValue { .int(self) } }
-extension Double: TclRepresentable { var tclValue: TclValue { .double(self) } }
-extension CGFloat: TclRepresentable { var tclValue: TclValue { .double(Double(self)) } }
-extension Bool: TclRepresentable { var tclValue: TclValue { .int(self ? 1 : 0) } }
+extension String: TclRepresentable { public var tclValue: TclValue { .string(self) } }
+extension Int: TclRepresentable { public var tclValue: TclValue { .int(self) } }
+extension Double: TclRepresentable { public var tclValue: TclValue { .double(self) } }
+extension CGFloat: TclRepresentable { public var tclValue: TclValue { .double(Double(self)) } }
+extension Bool: TclRepresentable { public var tclValue: TclValue { .int(self ? 1 : 0) } }
 extension Array: TclRepresentable where Element: TclRepresentable {
-    var tclValue: TclValue { .list(map(\.tclValue)) }
+    public var tclValue: TclValue { .list(map(\.tclValue)) }
 }
-extension CGPoint: TclRepresentable { var tclValue: TclValue { [x, y].tclValue } }
+extension CGPoint: TclRepresentable { public var tclValue: TclValue { [x, y].tclValue } }

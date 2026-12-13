@@ -22,6 +22,13 @@ public final class Window: Widget {
     private var menuContent: (@MainActor () -> [MenuElement])?
     private var menuHost: MenuHost?
     private weak var defaultButton: Button?
+    private var placement = Placement.automatic
+    private var opensMinimized = false
+
+    private enum Placement {
+        case automatic, centered
+        case at(CGPoint)
+    }
 
     /// The text in the title bar.
     public var title = "" {
@@ -41,6 +48,70 @@ public final class Window: Widget {
     /// Whether the window fills the screen.
     public var isFullScreen = false {
         didSet { if let path { tk.run("wm", "attributes", path, "-fullscreen", isFullScreen) } }
+    }
+
+    /// The top left corner of the window on the screen, in pixels.
+    ///
+    /// Set this before showing the window to choose where it opens. It's `nil`
+    /// while the window is closed, unless you set it. Some Linux window
+    /// managers choose the position themselves.
+    public var position: CGPoint? {
+        get {
+            if let path { return currentPosition(of: path) }
+            if case .at(let point) = placement { return point }
+            return nil
+        }
+        set {
+            placement = newValue.map { .at($0) } ?? .automatic
+            applyPlacement()
+        }
+    }
+
+    /// Whether the window is minimized. You can also set it while the window
+    /// is closed, to make it open that way once.
+    ///
+    /// A window opened with ``show(over:)`` can't be minimized.
+    public var isMinimized: Bool {
+        get { path.map { tk.run("wm", "state", $0).string == "iconic" } ?? opensMinimized }
+        set {
+            guard let path else {
+                opensMinimized = newValue
+                return
+            }
+            guard newValue != isMinimized, tk.run("wm", "transient", path).string.isEmpty else { return }
+            tk.run("wm", newValue ? "iconify" : "deiconify", path)
+        }
+    }
+
+    /// Whether the window stays in front of the others.
+    public var isAlwaysOnTop = false {
+        didSet { if let path { tk.run("wm", "attributes", path, "-topmost", isAlwaysOnTop) } }
+    }
+
+    /// The icon.
+    ///
+    /// On Linux it belongs to the window, and appears in places like the
+    /// taskbar. On macOS it becomes the app's icon in the Dock. `nil` means
+    /// the usual icon, but an icon that's already showing stays.
+    public var icon: Image? {
+        didSet { applyIcon() }
+    }
+
+    /// Whether the window has unsaved changes. On macOS, this puts a dot in
+    /// the close button. It has no effect on Linux.
+    ///
+    /// ```swift
+    /// Window("Notes") { TextEditor($text) }
+    ///     .set(\.hasUnsavedChanges, to: text != savedText)
+    /// ```
+    public var hasUnsavedChanges = false {
+        didSet { applyDocument() }
+    }
+
+    /// The file the window shows. On macOS, its icon appears in the title
+    /// bar, where the user can drag it. It has no effect on Linux.
+    public var documentURL: URL? {
+        didSet { applyDocument() }
     }
 
     /// Whether the window is open.
@@ -88,6 +159,8 @@ public final class Window: Widget {
 
     /// Opens the window and blocks `parent` until it closes.
     public func show(over parent: Window) {
+        // Waiting for a minimized window to appear would take forever.
+        opensMinimized = false
         show()
         guard let path, let parentPath = parent.path else { return }
         tk.run("wm", "transient", path, parentPath)
@@ -196,6 +269,66 @@ public final class Window: Widget {
         menuHost = host
     }
 
+    // MARK: Placement
+
+    /// Moves the window to the center of the screen.
+    ///
+    /// Before the window is shown, this makes it open there:
+    ///
+    /// ```swift
+    /// Window("Welcome") { Label("Hello!") }.center()
+    /// ```
+    @discardableResult
+    public func center() -> Self {
+        placement = .centered
+        applyPlacement()
+        return self
+    }
+
+    private func applyPlacement() {
+        guard let path else { return }
+        let point: CGPoint
+        switch placement {
+        case .automatic: return
+        case .at(let chosen): point = chosen
+        case .centered:
+            tk.run("update", "idletasks")
+            // A window that has never been visible is still 1 pixel wide.
+            func size(_ dimension: String) -> Int {
+                let current = tk.run("winfo", dimension, path).int
+                if current > 1 { return current }
+                let initial = (dimension == "width" ? initialSize?.width : initialSize?.height) ?? 0
+                return initial > 0 ? Int(initial) : tk.run("winfo", "req" + dimension, path).int
+            }
+            point = CGPoint(
+                x: max(0, (tk.run("winfo", "screenwidth", path).int - size("width")) / 2),
+                y: max(0, (tk.run("winfo", "screenheight", path).int - size("height")) / 2))
+        }
+        // The plus signs mean "from the left" and "from the top", even before a negative number.
+        tk.run("wm", "geometry", path, "+\(Int(point.x))+\(Int(point.y))")
+    }
+
+    private func currentPosition(of path: String) -> CGPoint? {
+        // Looks like 200x100+30+-40.
+        let parts = tk.run("wm", "geometry", path).string.split(separator: "+")
+        guard parts.count == 3, let x = Int(parts[1]), let y = Int(parts[2]) else {
+            // Tk can also measure from the right or bottom edge.
+            return CGPoint(x: tk.run("winfo", "x", path).int, y: tk.run("winfo", "y", path).int)
+        }
+        return CGPoint(x: x, y: y)
+    }
+
+    private func applyIcon() {
+        if let path, let icon { tk.run("wm", "iconphoto", path, icon) }
+    }
+
+    private func applyDocument() {
+        guard let path, Runtime.shared.windowingSystem == .aqua else { return }
+        let file = documentURL.flatMap { $0.isFileURL ? $0.path : nil } ?? ""
+        tk.run("wm", "attributes", path, "-titlepath", file)
+        tk.run("wm", "attributes", path, "-modified", hasUnsavedChanges)
+    }
+
     // MARK: Life cycle
 
     private func applyMinimumSize() {
@@ -223,9 +356,18 @@ public final class Window: Widget {
             let height = initialSize.height > 0 ? Int(initialSize.height) : tk.run("winfo", "reqheight", path).int
             tk.run("wm", "geometry", path, "\(width)x\(height)")
         }
+        applyPlacement()
+        applyIcon()
+        applyDocument()
+        if isAlwaysOnTop { tk.run("wm", "attributes", path, "-topmost", true) }
         if isFullScreen { tk.run("wm", "attributes", path, "-fullscreen", true) }
-        tk.run("wm", "deiconify", path)
-        tk.run("focus", path)
+        if opensMinimized {
+            opensMinimized = false
+            tk.run("wm", "iconify", path)
+        } else {
+            tk.run("wm", "deiconify", path)
+            tk.run("focus", path)
+        }
         Runtime.shared.windowDidOpen(self)
     }
 

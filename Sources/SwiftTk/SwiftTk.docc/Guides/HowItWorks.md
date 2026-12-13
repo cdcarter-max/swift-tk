@@ -26,6 +26,10 @@ This is all in `Effect.swift`. An `Effect` is a closure that runs again when sta
 
 When a state changes, its observers go to the `Scheduler`, which runs them after the current event, oldest first. Containers are older than their children, so a container removes outdated children before they try to update.
 
+## Styles
+
+A ttk style belongs to one theme. `StyleRegistry` gives each ``WidgetStyle`` a name, and sets it up again in every theme the app uses.
+
 ## The event loop
 
 `Runtime` handles Tk events one at a time until the last window closes. After each one, it runs any waiting effects.

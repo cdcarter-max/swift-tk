@@ -23,7 +23,7 @@ public class CanvasItem {
     private var options: [TkOption] = []
     private var eventHandlers: [(sequences: [String], handler: RawEventHandler)] = []
     /// Tk's number for the item while it's on screen.
-    private var number: String?
+    private(set) var number: String?
     private let callbacks = CallbackBag()
 
     init(points: [CGPoint]) { self.points = points }
@@ -44,6 +44,15 @@ public class CanvasItem {
         return self
     }
 
+    /// The smallest rectangle around the item, or `nil` if the item is hidden
+    /// or not on screen. Tk may add a pixel or two on each side.
+    public var bounds: CGRect? {
+        guard let number, let path = canvas?.corePath else { return nil }
+        let edges = Runtime.shared.interpreter.run(path, "bbox", number).doubles
+        guard edges.count == 4 else { return nil }
+        return CGRect(x: edges[0], y: edges[1], width: edges[2] - edges[0], height: edges[3] - edges[1])
+    }
+
     // MARK: Options
 
     func option<Value>(_ name: String, default fallback: Value) -> Value {
@@ -58,6 +67,17 @@ public class CanvasItem {
         }
         run("itemconfigure") { [name, value] }
     }
+
+    /// Applies colors again that depend on the theme.
+    func themeDidChange() {
+        for option in options where (option.value as? any ThemedColor)?.dependsOnTheme ?? false {
+            run("itemconfigure") { [option.name, option.value] }
+        }
+    }
+
+    /// Tk's number for the item, for use with ``Tcl``, or `nil` while it isn't
+    /// on screen.
+    public var tkItem: String? { number }
 
     // MARK: Drawing
 
@@ -338,67 +358,12 @@ public final class Line: CanvasItem {
     }
 }
 
-// MARK: - Text and images
-
-/// Text on a ``Canvas``.
-@MainActor
-public final class CanvasText: CanvasItem {
-    override class var kind: String { "text" }
-
-    /// The center of the text.
-    public var center: CGPoint {
-        get { points[0] }
-        set { points = [newValue] }
-    }
-
-    /// The text. Use `\n` for a new line.
-    public var text: String {
-        get { option("-text", default: "") }
-        set { setOption("-text", newValue) }
-    }
-
-    /// The font of the text.
-    public var font: Font {
-        get { option("-font", default: .body) }
-        set { setOption("-font", newValue) }
-    }
-
-    /// The color of the text.
-    public var color: Color {
-        get { option("-fill", default: .text) }
-        set { setOption("-fill", newValue) }
-    }
-
-    /// Creates text centered on a point.
-    public init(_ text: String, center: CGPoint, font: Font = .body, color: Color = .text) {
-        super.init(points: [center])
-        self.text = text
-        self.font = font
-        self.color = color
-    }
-}
-
-/// An image on a ``Canvas``.
-@MainActor
-public final class CanvasImage: CanvasItem {
-    override class var kind: String { "image" }
-
-    /// The center of the image.
-    public var center: CGPoint {
-        get { points[0] }
-        set { points = [newValue] }
-    }
-
-    /// Creates an image centered on a point.
-    public init(_ image: Image, center: CGPoint) {
-        super.init(points: [center])
-        setOption("-image", ImageOption(image: image))
-    }
-}
+// MARK: - Helpers
 
 /// A color option that can be empty.
-private struct OptionalColor: TclRepresentable {
+private struct OptionalColor: TclRepresentable, ThemedColor {
     let color: Color?
+    var dependsOnTheme: Bool { color?.dependsOnTheme ?? false }
     var tclValue: TclValue { color?.tclValue ?? .string("") }
 }
 
