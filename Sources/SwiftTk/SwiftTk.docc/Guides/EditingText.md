@@ -26,6 +26,8 @@ editor.apply(TextStyle(indent: 24, paragraphSpacing: 8), to: quoteRange)
 
 Styles move along as the user types. Setting the bound text from your code removes them, so apply them again afterwards.
 
+If the styles are part of the document, bind the editor to an `AttributedString` instead. See <doc:StyledText>.
+
 ## Add links
 
 ```swift

@@ -28,7 +28,7 @@ struct Counter: App {
 
 Whenever `count` changes, the number in the window changes too.
 
-You get text editing, tables, menus, dialogs, and a canvas for drawing. Apps use native controls on macOS and Tk's own on Linux, and `async`/`await` works on both.
+You get styled text editing, tables, menus, dialogs, and a canvas for drawing. Apps use native controls on macOS and Tk's own on Linux, and `async`/`await` works on both.
 
 ## Install
 

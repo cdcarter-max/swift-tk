@@ -10,7 +10,7 @@
 ///
 /// Alignment, indents, and spacing apply to whole lines, and come from the
 /// first character of each line.
-public struct TextStyle: Sendable {
+public struct TextStyle: Hashable, Sendable {
     /// The text color, or `nil` for the usual one.
     public var color: Color?
     /// The color behind the text, or `nil` for the usual one.

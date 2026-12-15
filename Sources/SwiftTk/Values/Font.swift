@@ -76,6 +76,14 @@ public struct Font: Hashable, Sendable {
     /// The same font, struck through. Pass `false` to turn the line off.
     public func struckThrough(_ isOn: Bool = true) -> Font { with(\.isStruckThrough, isOn) }
 
+    /// A fixed-width font of the same size and style, for code in a sentence.
+    var monospacedVariant: Font {
+        var copy = Font.monospaced
+        (copy.points, copy.isBold, copy.isItalic) = (points, isBold, isItalic)
+        (copy.isUnderlined, copy.isStruckThrough) = (isUnderlined, isStruckThrough)
+        return copy
+    }
+
     // MARK: Measuring
 
     /// Returns how wide text is in this font, in pixels. For several lines,

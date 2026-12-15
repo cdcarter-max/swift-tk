@@ -140,6 +140,11 @@ public class Widget {
         } else {
             options.append((name, value))
         }
+        applyOption(name, value)
+    }
+
+    /// Shows a changed option, if the widget is on screen.
+    func applyOption(_ name: String, _ value: any TclRepresentable) {
         if let corePath { tk.run(corePath, "configure", name, value) }
     }
 
@@ -236,7 +241,7 @@ public class Widget {
         self.path = path
         let corePath = createWindow(at: path)
         self.corePath = corePath
-        if Self.command.hasPrefix("ttk::") {
+        if isThemed {
             baseStyle = tk.themedStyle(of: corePath)
             if style != nil { applyStyle() }
         }
@@ -251,6 +256,18 @@ public class Widget {
             wantsFocus = false
             focus()
         }
+    }
+
+    /// Whether the Tk widget takes its look from a ttk style.
+    var isThemed: Bool { Self.command.hasPrefix("ttk::") }
+
+    /// Creates the Tk window anew, after a change that needs a different one.
+    final func recreate() {
+        guard let path else { return }
+        tearDown()
+        tk.run("destroy", path)
+        realize(under: String(path.dropLast(name.count + 1)))
+        (parent as? Container)?.childWasRecreated()
     }
 
     /// Creates the Tk window and returns its core path.

@@ -48,14 +48,23 @@ public class EntryControl: Widget {
         parse: @escaping @MainActor (String) -> Value?,
         format: @escaping @MainActor (Value) -> String
     ) {
+        var typedValue: Value?
         linkValue(
             "-textvariable",
             read: { format(value.wrappedValue) },
-            isCurrent: { parse($0) == value.wrappedValue },
+            isCurrent: { text in
+                if let parsed = parse(text) { return parsed == value.wrappedValue }
+                // Typing over a selection first deletes it, which can change the value.
+                // Keep the start of the new text, such as "-", even if it isn't valid yet.
+                return typedValue.map { $0 == value.wrappedValue } ?? false
+            },
             write: { [weak self] text in
                 let parsed = parse(text)
                 self?.setValid(parsed != nil)
-                if let parsed { value.wrappedValue = parsed }
+                if let parsed {
+                    value.wrappedValue = parsed
+                    typedValue = parsed
+                }
             }
         )
         addEventHandler(["<FocusOut>"]) { [weak self] _ in
@@ -115,6 +124,49 @@ public final class TextField: EntryControl {
     ) {
         super.init()
         linkText(to: value, parse: { Value($0) }, format: format)
+    }
+
+    /// Creates a field for a number, date, or amount, using one of
+    /// Foundation's format styles.
+    ///
+    /// ```swift
+    /// TextField(value: $price, format: .currency(code: "EUR"))
+    /// TextField(value: $discount, format: .percent)
+    /// TextField(value: $birthday, format: Date.FormatStyle(date: .numeric, time: .omitted))
+    /// ```
+    ///
+    /// The value changes only when the text is valid. Invalid text turns red.
+    /// When the field loses focus, it shows the value in the usual form again.
+    ///
+    /// The format decides what's valid. Number formats ignore anything after
+    /// the number, so "12 apples" means 12.
+    public init<Format: ParseableFormatStyle>(value: Binding<Format.FormatInput>, format: Format)
+    where Format.FormatOutput == String, Format.FormatInput: Equatable {
+        super.init()
+        linkText(to: value, parse: { try? format.parseStrategy.parse($0) }, format: { format.format($0) })
+    }
+
+    /// Creates a field for a value that can be missing. An empty field means
+    /// `nil`.
+    ///
+    /// ```swift
+    /// @State var budget: Double?
+    ///
+    /// TextField(value: $budget, format: .number)
+    /// ```
+    public init<Format: ParseableFormatStyle>(value: Binding<Format.FormatInput?>, format: Format)
+    where Format.FormatOutput == String, Format.FormatInput: Equatable {
+        super.init()
+        linkText(
+            to: value,
+            parse: { text in
+                // The outer optional says whether the text is valid.
+                if text.allSatisfy(\.isWhitespace) { return Optional<Format.FormatInput?>.some(nil) }
+                guard let parsed = try? format.parseStrategy.parse(text) else { return nil }
+                return Optional<Format.FormatInput?>.some(parsed)
+            },
+            format: { $0.map(format.format) ?? "" }
+        )
     }
 
     override func naturalExpansion(along parentAxis: Axis?) -> Axis.Set { .horizontal }

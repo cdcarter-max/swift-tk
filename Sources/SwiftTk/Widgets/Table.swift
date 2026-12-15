@@ -22,6 +22,9 @@
 /// }
 /// ```
 ///
+/// A column can also return an `AttributedString`, to give each cell its own
+/// color or font.
+///
 /// Bind `openRows` to a set of IDs to choose which rows are open. Use
 /// ``rowStyle(_:)`` to add icons and colors.
 @MainActor
@@ -49,6 +52,7 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     private struct ShownRow {
         var row: Row
         var cells: [String]
+        var cellLooks: [RowStyle.Look]
         /// This also keeps the icon alive while Tk shows it.
         var style: RowStyle
     }
@@ -224,7 +228,7 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
     }
 
     private func releaseUnusedTags() {
-        let used = Set(shownRows.values.map(\.style.look))
+        let used = Set(shownRows.values.flatMap { [$0.style.look] + $0.cellLooks })
         for (look, tag) in tags where !used.contains(look) {
             tags[look] = nil
             unusedTags.append(tag)
@@ -317,7 +321,9 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
                     Diagnostics.report("Two table rows have the ID \(row.id); only the first is shown.")
                     continue
                 }
-                let cells = columns.map { $0.text(row) }
+                let contents = columns.map { $0.content(row) }
+                let cells = contents.map(\.text)
+                let cellLooks = contents.map(\.look)
                 let style = styleForRow?(row) ?? RowStyle()
                 let shown = shownRows[item]
                 var options: [any TclRepresentable] = []
@@ -331,7 +337,8 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
                 } else if !options.isEmpty {
                     tk.run(words: [corePath, "item", item] + options)
                 }
-                shownRows[item] = ShownRow(row: row, cells: cells, style: style)
+                showCellLooks(cellLooks, replacing: shown?.cellLooks, in: item)
+                shownRows[item] = ShownRow(row: row, cells: cells, cellLooks: cellLooks, style: style)
                 items.append(item)
                 if let outline { visit(row[keyPath: outline], parent: item) }
             }
@@ -354,6 +361,20 @@ public final class Table<Row: Identifiable>: ScrollingWidget {
         releaseUnusedTags()
         showOpenRows(Effect.untracked { openIDs.wrappedValue })
         showSelection(Effect.untracked { selection.wrappedValue })
+    }
+
+    /// Whether Tk can style single cells. That needs Tk 9.
+    private static var canStyleCells: Bool { tclMajorVersion >= 9 }
+
+    private func showCellLooks(_ looks: [RowStyle.Look], replacing old: [RowStyle.Look]?, in item: String) {
+        guard let corePath, Self.canStyleCells else { return }
+        for (index, look) in looks.enumerated() {
+            let oldLook = old?[index] ?? .plain
+            if look == oldLook { continue }
+            let cells = TclValue.list([.list([.string(item), .string(columnName(index))])])
+            if oldLook != .plain { tk.run(corePath, "tag", "cell", "remove", tag(for: oldLook), cells) }
+            if look != .plain { tk.run(corePath, "tag", "cell", "add", tag(for: look), cells) }
+        }
     }
 
     private func itemName(for id: Row.ID) -> String {
@@ -451,7 +472,7 @@ public struct Column<Row> {
     let title: String
     let width: Int
     let alignment: HorizontalAlignment
-    let text: @MainActor (Row) -> String
+    let content: @MainActor (Row) -> (text: String, look: RowStyle.Look)
     private(set) var stretches: Bool
     private(set) var areInOrder: (@MainActor (Row, Row) -> Bool)?
 
@@ -467,10 +488,52 @@ public struct Column<Row> {
         _ title: String, width: Int? = nil, alignment: HorizontalAlignment = .leading,
         text: @escaping @MainActor (Row) -> String
     ) {
+        self.init(title, width, alignment) { (text($0), .plain) }
+    }
+
+    /// Creates a column with styled text.
+    ///
+    /// ```swift
+    /// Column("Balance") { account in
+    ///     var text = AttributedString(account.balance.formatted())
+    ///     if account.balance < 0 { text.foregroundColor = .red }
+    ///     return text
+    /// }
+    /// ```
+    ///
+    /// A cell has one color, background, and font. They come from the start of
+    /// its text, and win over the ``Table/rowStyle(_:)``. This needs Tk 9.
+    /// Earlier versions show plain text.
+    ///
+    /// - Parameters:
+    ///   - title: The text at the top.
+    ///   - width: The initial width, in pixels. Columns without a width share
+    ///     the remaining space.
+    ///   - alignment: How to align the text.
+    ///   - text: Returns the text for a row.
+    @_disfavoredOverload
+    public init(
+        _ title: String, width: Int? = nil, alignment: HorizontalAlignment = .leading,
+        text: @escaping @MainActor (Row) -> AttributedString
+    ) {
+        self.init(title, width, alignment) { row in
+            let text = text(row)
+            let style = text.styledRuns(font: .body).first?.look.style
+            return (
+                text.plainText,
+                RowStyle.Look(color: style?.color, background: style?.background, font: style?.font)
+            )
+        }
+    }
+
+    private init(
+        _ title: String, _ width: Int?, _ alignment: HorizontalAlignment,
+        content: @escaping @MainActor (Row) -> (text: String, look: RowStyle.Look)
+    ) {
         self.title = title
         self.width = width ?? 160
         self.alignment = alignment
-        self.text = text
+        self.content = content
         stretches = width == nil
     }
 

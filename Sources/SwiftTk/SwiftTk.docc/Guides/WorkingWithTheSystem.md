@@ -12,6 +12,12 @@ Window(fileName) { TextEditor($text) }
 
 On macOS, the file's icon appears in the title bar, and the close button shows a dot while there are changes.
 
+## Open a web page or a file in another app
+
+```swift
+Desktop.open(URL(string: "https://swift.org")!)
+```
+
 ## Open files from the Finder
 
 ```swift
@@ -27,6 +33,8 @@ var settings: Window? {
     Window("Settings") { Checkbox("Play sounds", isOn: $playsSounds) }
 }
 ```
+
+Declare `playsSounds` with ``AppStorage`` to remember it.
 
 This turns on the Settings item in the macOS app menu. On Linux, add a menu item that calls `showSettings()`.
 

@@ -105,6 +105,16 @@ final class Library {
 
 Read it with `library.books`, or bind to it with `library.$selection`.
 
+## Keep a value until next time
+
+Use ``AppStorage`` for settings:
+
+```swift
+@AppStorage("playsSounds") var playsSounds = true
+
+Checkbox("Play sounds", isOn: $playsSounds)
+```
+
 ## Run code when a value changes
 
 ```swift
