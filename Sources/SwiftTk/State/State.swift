@@ -45,7 +45,7 @@ public final class State<Value> {
 }
 
 /// Whether two values are equal. Returns `false` if they can't be compared.
-private func isKnownEqual<Value>(_ lhs: Value, _ rhs: Value) -> Bool {
+func isKnownEqual<Value>(_ lhs: Value, _ rhs: Value) -> Bool {
     func compare<E: Equatable>(_ lhs: E) -> Bool { lhs == (rhs as? E) }
     guard let lhs = lhs as? any Equatable else { return false }
     return compare(lhs)

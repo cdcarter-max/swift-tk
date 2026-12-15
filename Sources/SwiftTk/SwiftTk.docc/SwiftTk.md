@@ -43,6 +43,7 @@ To write your first app, see <doc:GettingStarted>.
 - ``Window``
 - ``State``
 - ``Binding``
+- ``AppStorage``
 - ``Component``
 
 ### Arranging Widgets
@@ -88,6 +89,7 @@ To write your first app, see <doc:GettingStarted>.
 ### Editing Text
 
 - <doc:EditingText>
+- <doc:StyledText>
 - ``TextEditor``
 - ``TextStyle``
 
@@ -132,6 +134,7 @@ To write your first app, see <doc:GettingStarted>.
 ### Working with the System
 
 - <doc:WorkingWithTheSystem>
+- ``Desktop``
 - ``TrayIcon``
 - ``SystemNotification``
 

@@ -12,6 +12,7 @@ struct Gallery: App {
                 Tab("Outline") { OutlineDemo() }
                 Tab("Canvas") { CanvasDemo() }
                 Tab("Styles") { StyleDemo() }
+                Tab("Rich Text") { RichTextDemo() }
                 Tab("Async") { AsyncDemo() }
             }
         }

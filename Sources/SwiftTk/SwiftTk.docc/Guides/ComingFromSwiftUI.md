@@ -39,6 +39,10 @@ Window("Notes") {
 | `TextField("", text: $name)` | ``TextField``, as `TextField($name)` |
 | `SecureField` | `TextField($password, isSecure: true)` |
 | `ProgressView` | ``ProgressBar`` |
+| `Text` | ``Label`` |
+| `Link` | A ``Label`` with a link. See <doc:StyledText> |
+| `TextField("", value: $price, format: …)` | `TextField(value: $price, format: …)` |
+| `openURL` | ``Desktop/open(_:)`` |
 | `List`, `OutlineGroup` | ``Table`` |
 | `ForEach` | A `for` loop |
 | `HSplitView` | ``SplitView`` |

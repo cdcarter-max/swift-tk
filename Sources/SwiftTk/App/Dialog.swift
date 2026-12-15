@@ -47,6 +47,33 @@ public enum Dialog {
         _ = messageBox(message, detail: detail, icon: kind.rawValue, buttons: "ok")
     }
 
+    /// Shows an error with an OK button.
+    ///
+    /// ```swift
+    /// do {
+    ///     try text.write(to: url, atomically: true, encoding: .utf8)
+    /// } catch {
+    ///     Dialog.alert(error)
+    /// }
+    /// ```
+    ///
+    /// For your own errors, adopt Foundation's `LocalizedError` to choose the
+    /// text.
+    public static func alert(_ error: any Error) {
+        let (message, detail) = texts(for: error)
+        alert(message, detail: detail, kind: .error)
+    }
+
+    static func texts(for error: any Error) -> (message: String, detail: String) {
+        let error = error as NSError
+        let details = [error.localizedFailureReason, error.localizedRecoverySuggestion].compactMap { $0 }
+        // The description often ends with the reason already.
+        return (
+            error.localizedDescription,
+            details.filter { !error.localizedDescription.contains($0) }.joined(separator: "\n")
+        )
+    }
+
     /// Asks the user to choose OK or Cancel.
     ///
     /// - Returns: `true` for OK.

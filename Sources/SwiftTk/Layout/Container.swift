@@ -41,6 +41,11 @@ public class Container: Widget {
         children = newChildren
         guard isRealized else { return }
         realizeChildren()
+        childWasRecreated()
+    }
+
+    /// Puts new Tk windows in their places.
+    func childWasRecreated() {
         // Tab moves through widgets in stacking order, so match it to the new order.
         for child in children { if let path = child.path { tk.run("raise", path) } }
         layoutDidChange()

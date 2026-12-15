@@ -1,3 +1,5 @@
+import Foundation
+
 /// An area for editing longer text, with scrolling and undo.
 ///
 /// ```swift
@@ -13,6 +15,15 @@
 /// if let range = editor.text.range(of: "TODO") {
 ///     editor.apply(TextStyle(color: .red), to: range)
 /// }
+/// ```
+///
+/// To let the user edit styled text, and to save the styles, bind the editor to
+/// an `AttributedString` instead:
+///
+/// ```swift
+/// @State var notes = AttributedString("")
+///
+/// TextEditor($notes)
 /// ```
 ///
 /// Use ``insertionPoint`` and ``selectedRange`` to work with the cursor,
@@ -42,6 +53,15 @@ public final class TextEditor: ScrollingWidget {
     private var lastID = 0
     private let linkCallbacks = CallbackBag()
 
+    /// The text with its attributes, if that's what the editor edits.
+    private var styledValue: Binding<AttributedString>?
+    /// The attributes that Tk shows, or `nil` if they have to be shown again.
+    private var shownStyledText: AttributedString?
+    /// The Tk tags for those attributes.
+    private var attributeTags: [String] = []
+    private let attributeCallbacks = CallbackBag()
+    private var linkAction: @MainActor (URL) -> Void = Desktop.openLink
+
     /// The cursor and selection while the editor is off screen.
     private var savedInsertion: Int?
     private var savedSelection: Range<Int>?
@@ -63,7 +83,11 @@ public final class TextEditor: ScrollingWidget {
     /// The font. Use ``apply(_:to:)`` to change it for part of the text.
     public var font: Font {
         get { option("-font", default: .text) }
-        set { setOption("-font", newValue) }
+        set {
+            setOption("-font", newValue)
+            // Bold and italics build on this font.
+            showAttributes(again: true)
+        }
     }
 
     /// What to do with lines that don't fit.
@@ -102,6 +126,50 @@ public final class TextEditor: ScrollingWidget {
         follow { [weak self] in self?.show(text.wrappedValue) }
     }
 
+    /// Creates an editor for text with styles and links.
+    ///
+    /// ```swift
+    /// @State var notes = AttributedString("Buy milk")
+    ///
+    /// let editor = TextEditor($notes)
+    /// Button("Bold") {
+    ///     guard let selection = editor.selectedRange,
+    ///         let range = Range(selection, in: notes)
+    ///     else { return }
+    ///     notes[range].isBold = true
+    /// }
+    /// ```
+    ///
+    /// New text gets the attributes of the text before it. Undo brings back
+    /// deleted text, but not the attributes it had.
+    ///
+    /// See `AttributeScopes.SwiftTkAttributes` for the attributes you can use.
+    /// The editor keeps any others, but doesn't show them.
+    ///
+    /// - Parameters:
+    ///   - text: The text to edit.
+    ///   - columns: The preferred width, in average characters.
+    ///   - lines: The preferred height, in lines.
+    public convenience init(_ text: Binding<AttributedString>, columns: Int = 60, lines: Int = 12) {
+        // The base class needs the binding before `self` exists.
+        let cursor = CursorSource()
+        self.init(
+            Binding<String>(
+                get: { text.wrappedValue.plainText },
+                set: { newText in
+                    var styledText = text.wrappedValue
+                    styledText.updateText(to: newText, cursor: cursor.editor?.cursorOffset)
+                    text.wrappedValue = styledText
+                }),
+            columns: columns, lines: lines)
+        cursor.editor = self
+        styledValue = text
+        follow { [weak self] in
+            _ = text.wrappedValue
+            self?.showAttributes()
+        }
+    }
+
     // MARK: Editing
 
     /// Inserts text at the cursor, replacing any selected text.
@@ -114,6 +182,43 @@ public final class TextEditor: ScrollingWidget {
         }
         pullTextFromTk()
         checkSelection()
+    }
+
+    /// Inserts styled text at the cursor, replacing any selected text.
+    ///
+    /// If the editor is bound to a `String`, the styles stay until you call
+    /// ``clearStyles()`` or replace the text.
+    @_disfavoredOverload
+    public func insert(_ newText: AttributedString) {
+        insert(newText.plainText)
+        Effect.untracked {
+            let length = newText.unicodeScalars.count
+            let end = cursorOffset
+            guard length > 0, end >= length else { return }
+            if let styledValue {
+                var text = styledValue.wrappedValue
+                text.replaceSubrange(text.range(atScalars: end - length..<end), with: newText)
+                styledValue.wrappedValue = text
+                showAttributes()
+                return
+            }
+            for run in newText.styledRuns(font: font) where run.look != .plain {
+                let start = end - length
+                let range = currentText.range(
+                    atScalars: start + run.range.lowerBound..<start + run.range.upperBound)
+                if let link = run.look.link {
+                    addLink(range, style: run.look.style) { [weak self] in self?.linkAction(link) }
+                } else {
+                    apply(run.look.style, to: range)
+                }
+            }
+        }
+    }
+
+    /// The position of the cursor, in Unicode scalars.
+    private var cursorOffset: Int {
+        guard let corePath else { return savedInsertion ?? text.unicodeScalars.count }
+        return offset(ofTkIndex: "insert", in: corePath)
     }
 
     private func insertOffScreen(_ newText: String) {
@@ -334,6 +439,17 @@ public final class TextEditor: ScrollingWidget {
         }
     }
 
+    /// Chooses what happens when the user clicks a link that came with an
+    /// `AttributedString`.
+    ///
+    /// By default, web and email links open in their usual apps, and other
+    /// links do nothing.
+    @discardableResult
+    public func onOpenLink(_ action: @escaping @MainActor (URL) -> Void) -> Self {
+        linkAction = action
+        return self
+    }
+
     /// Runs an action when something happens in part of the text, until you
     /// call ``clearLinks()`` or replace the text.
     ///
@@ -389,26 +505,27 @@ public final class TextEditor: ScrollingWidget {
         if let corePath, !names.isEmpty { tk.run(words: [corePath, "tag", "delete"] + names) }
     }
 
-    private func showMark(_ mark: TextMark) {
+    private func showMark(_ mark: TextMark, callbacks: CallbackBag? = nil) {
         guard let corePath else { return }
+        let callbacks = callbacks ?? linkCallbacks
         tk.run(words: [corePath, "tag", "configure", mark.name] + (mark.style?.options ?? []))
         for range in mark.ranges where !range.isEmpty {
             tk.run(corePath, "tag", "add", mark.name, tkIndex(range.lowerBound), tkIndex(range.upperBound))
         }
         for (sequences, handler) in mark.handlers {
-            bind(mark, sequences) { [weak self] event in
+            bind(mark, sequences, in: callbacks) { [weak self] event in
                 guard let self, self.shouldBeEnabled else { return false }
                 return handler(event)
             }
         }
         if let cursor = mark.cursor {
-            bind(mark, ["<Enter>"]) { [weak self] _ in
+            bind(mark, ["<Enter>"], in: callbacks) { [weak self] _ in
                 if let self, self.shouldBeEnabled, let corePath = self.corePath {
                     self.tk.run(corePath, "configure", "-cursor", cursor.tkName)
                 }
                 return false
             }
-            bind(mark, ["<Leave>"]) { [weak self] _ in self?.showUsualCursor(); return false }
+            bind(mark, ["<Leave>"], in: callbacks) { [weak self] _ in self?.showUsualCursor(); return false }
         }
         tk.run(corePath, "tag", "raise", "sel")
     }
@@ -419,11 +536,60 @@ public final class TextEditor: ScrollingWidget {
         for mark in marks {
             if let style = mark.style { tk.run(words: [corePath, "tag", "configure", mark.name] + style.options) }
         }
+        showAttributes(again: true)
     }
 
-    private func bind(_ mark: TextMark, _ sequences: [String], _ handler: @escaping RawEventHandler) {
+    // MARK: Attributes in Tk
+
+    /// Shows the attributes of the bound text, if it has any.
+    ///
+    /// The attributed string is always right. Tk's tags only follow it, and
+    /// are made anew after each change.
+    private func showAttributes(again: Bool = false) {
+        guard let corePath, let styledValue else { return }
+        Effect.untracked {
+            let text = styledValue.wrappedValue
+            // If the texts differ, `show(_:)` comes first and then calls this.
+            guard again || text != shownStyledText, text.plainText == shownText else { return }
+            removeAttributes()
+            shownStyledText = text
+
+            var marks: [StyledRun.Look: TextMark] = [:]
+            for run in text.styledRuns(font: font) where run.look != .plain {
+                marks[run.look, default: attributeMark(for: run.look)].ranges.append(run.range)
+            }
+            for mark in marks.values {
+                showMark(mark, callbacks: attributeCallbacks)
+                // Styles from `apply(_:to:)` go on top.
+                tk.run(corePath, "tag", "lower", mark.name)
+                attributeTags.append(mark.name)
+            }
+        }
+    }
+
+    private func attributeMark(for look: StyledRun.Look) -> TextMark {
+        var mark = TextMark(name: nextName("look"), ranges: [], style: look.style)
+        if let link = look.link {
+            mark.isLink = true
+            mark.cursor = .pointingHand
+            mark.handlers = [(["<Button-1>"], { [weak self] _ in self?.linkAction(link); return false })]
+        }
+        return mark
+    }
+
+    private func removeAttributes() {
+        guard let corePath, !attributeTags.isEmpty else { return }
+        tk.run(words: [corePath, "tag", "delete"] + attributeTags)
+        attributeTags = []
+        attributeCallbacks.removeAll()
+        showUsualCursor()
+    }
+
+    private func bind(
+        _ mark: TextMark, _ sequences: [String], in callbacks: CallbackBag, _ handler: @escaping RawEventHandler
+    ) {
         guard let corePath else { return }
-        let script = RawEvent.script(for: handler, in: linkCallbacks)
+        let script = RawEvent.script(for: handler, in: callbacks)
         for sequence in sequences { tk.run(corePath, "tag", "bind", mark.name, sequence, "+" + script) }
     }
 
@@ -668,6 +834,7 @@ public final class TextEditor: ScrollingWidget {
             tk.run(corePath, "edit", "reset")
             tk.run(corePath, "edit", "modified", false)
             shownText = text
+            showAttributes(again: true)
             checkSelection()
         }
     }
@@ -681,6 +848,7 @@ public final class TextEditor: ScrollingWidget {
         guard text != shownText else { return }
         shownText = text
         value.wrappedValue = text
+        showAttributes()
         // The same place in Tk may be another position in the new text.
         selectionObservers.notify()
     }
@@ -808,6 +976,9 @@ public final class TextEditor: ScrollingWidget {
         }
         for embed in embeds { embed.stack?.tearDown() }
         linkCallbacks.removeAll()
+        attributeCallbacks.removeAll()
+        attributeTags = []
+        shownStyledText = nil
         super.tearDown()
     }
 
@@ -848,6 +1019,10 @@ public final class TextEditor: ScrollingWidget {
         tk.run(corePath, "configure", "-state", isEditable && shouldBeEnabled ? "normal" : "disabled")
     }
 }
+
+/// Lets a binding that's made before its editor find the cursor later.
+@MainActor
+private final class CursorSource { weak var editor: TextEditor? }
 
 /// A style or link for part of the text. Each is a tag in Tk.
 private struct TextMark {

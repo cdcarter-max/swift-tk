@@ -1,3 +1,5 @@
+import Foundation
+
 /// An error from Tk. Each case carries an explanation.
 public enum TkError: Error, CustomStringConvertible, Sendable {
     /// Tk couldn't start, usually because there's no display.
@@ -25,4 +27,8 @@ public enum TkError: Error, CustomStringConvertible, Sendable {
         case .cannotStart(let reason), .invalidImage(let reason), .cannotSaveImage(let reason), .commandFailed(let reason): reason
         }
     }
+}
+
+extension TkError: LocalizedError {
+    public var errorDescription: String? { description }
 }
